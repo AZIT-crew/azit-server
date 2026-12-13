@@ -8,17 +8,19 @@ CodeRabbit 리뷰를 처리합니다. **사용자 승인 없이 코드를 수정
 PR 번호: $ARGUMENTS
 (비어 있으면 `gh pr view --json number -q .number`로 현재 브랜치의 PR을 찾습니다.)
 
+시작하기 전에 `gh pr view <번호> --json headRefName -q .headRefName`이 현재 브랜치와 같은지 확인합니다. 다르면 알리고 멈춥니다.
+
 ## 1. CodeRabbit 리뷰 완료 확인
 
 1. `gh pr view <번호> --json headRefOid -q .headRefOid`로 최신 커밋 SHA를 구합니다.
-2. `gh api repos/{owner}/{repo}/pulls/<번호>/reviews`에서 작성자가 `coderabbitai[bot]`이고 `commit_id`가 최신 SHA와 같은 리뷰가 있는지 확인합니다.
+2. `gh api --paginate repos/{owner}/{repo}/pulls/<번호>/reviews`에서 작성자가 `coderabbitai[bot]`이고 `commit_id`가 최신 SHA와 같은 리뷰가 있는지 확인합니다.
 3. 없으면 30초 간격으로 최대 10분까지 다시 확인합니다. 그래도 없으면 "CodeRabbit 리뷰가 아직 끝나지 않았다"고 알리고 멈춥니다.
    - 이전 커밋에 대한 리뷰만 있으면 그 사실을 알리고, 이전 리뷰 기준으로 진행할지 묻습니다.
 
 ## 2. 리뷰 항목 수집
 
 - **인라인 스레드**: `gh api graphql`로 `reviewThreads`를 조회해서 `isResolved == false`이고 첫 코멘트 작성자가 `coderabbitai`인 스레드를 모읍니다. 스레드 id, `path`, `line`, `isOutdated`, 첫 코멘트의 `databaseId`와 본문을 저장합니다.
-- **리뷰 본문 속 항목**: CodeRabbit은 일부 지적(Nitpick, 변경 범위 밖 코멘트)을 스레드가 아니라 리뷰 본문에 접어서 넣습니다. 최신 CodeRabbit 리뷰 본문에서 이 항목들도 함께 모읍니다. 이 항목은 스레드가 없으므로 나중에 PR 댓글 하나로 답합니다.
+- **리뷰 본문 속 항목**: CodeRabbit은 일부 지적(Nitpick, 변경 범위 밖 코멘트)을 스레드가 아니라 리뷰 본문에 접어서 넣습니다. 모든 CodeRabbit 리뷰 본문에서 이 항목들도 함께 모으되, 이미 PR 댓글로 답한 항목과 중복은 제외합니다. 이 항목은 스레드가 없으므로 나중에 PR 댓글 하나로 답합니다.
 - `isOutdated`인 스레드는 이미 코드가 바뀐 것이니 "이미 반영됐을 가능성"으로 표시합니다.
 
 ## 3. 항목별 판단
@@ -55,11 +57,11 @@ CodeRabbit 리뷰: 인라인 n개 / 본문 항목 n개 (outdated n개)
 
 ## 5. 반영
 
-승인을 받으면 순서대로 진행합니다.
+승인을 받으면 순서대로 진행합니다. 적용 항목이 없으면 1~3을 건너뛰고 4로 갑니다.
 
 1. **코드 수정**: 적용 항목만 수정합니다. 수정하면서 새로운 판단이 필요해지면 멈추고 묻습니다.
 2. **검증**: `./gradlew compileJava compileTestJava`를 실행하고, 수정한 클래스와 관련된 테스트를 `./gradlew test --tests '<관련 테스트>'`로 돌립니다. 실패하면 결과를 보여주고 멈춥니다.
-3. **커밋·push**: `fix: CodeRabbit 리뷰 반영` 형식으로 커밋하고(적용 항목이 여러 성격이면 본문에 항목별로 나열) 현재 브랜치에 push합니다.
+3. **커밋·push**: `fix: CodeRabbit 리뷰 반영` 형식으로 커밋하고(적용 항목이 여러 성격이면 본문에 항목별로 나열) 현재 브랜치에 push합니다. push가 실패하거나 PR의 `headRefOid`가 push한 커밋과 다르면, 답글과 resolve를 하지 않고 멈춥니다.
 4. **답글**:
    - 인라인 적용 항목: `gh api -X POST repos/{owner}/{repo}/pulls/<번호>/comments/<databaseId>/replies -f body="<커밋 SHA>에서 반영했습니다. (한 줄 요약)"`
    - 인라인 반려 항목: 같은 API로 승인받은 반려 답글을 답니다.

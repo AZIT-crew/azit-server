@@ -11,13 +11,13 @@ argument-hint: "[--draft] [PR에 꼭 넣을 내용이나 관련 이슈 번호]"
 
 - 현재 브랜치가 `develop`이나 `main`이면 멈추고, 작업 브랜치를 만들지 사용자에게 묻습니다. 브랜치 이름은 기존 규칙대로 `{type}/{kebab-case}` 형식입니다(예: `feat/attendance-radius`, `fix/redis-auto-restart`).
 - 커밋하지 않은 변경이 있으면 목록을 보여주고, 커밋할지 제외할지 묻습니다. 커밋 메시지는 기존 규칙대로 `type: 한국어 요약` 형식입니다(예: `fix: 헬스체크 재시도 횟수 변경`).
-- `git log --oneline develop..HEAD`로 이 PR에 들어갈 커밋을 확인합니다. 커밋이 없으면 멈춥니다.
+- `git fetch origin develop` 후 `git log --oneline origin/develop..HEAD`로 이 PR에 들어갈 커밋을 확인합니다. 커밋이 없으면 멈춥니다.
 
 ## 2. 사전 리뷰
 
-`.claude/commands/review.md`를 읽고 그 절차대로 관점별 서브에이전트 리뷰를 실행합니다.
+`.claude/commands/review.md`를 읽고 리뷰 범위를 `origin/develop...HEAD`로 지정해 그 절차대로 관점별 서브에이전트 리뷰를 실행합니다. PR에서 제외한 미커밋 변경은 지적하지 않습니다.
 
-- 🔴 항목이 있으면 PR 초안으로 넘어가기 전에 결과를 보여주고, 먼저 고칠지 그대로 올릴지 묻습니다.
+- 🔴 항목이 있으면 PR 초안으로 넘어가기 전에 결과를 보여주고, 먼저 고칠지 그대로 올릴지 묻습니다. 고치기로 하면 수정분을 커밋했는지 확인하고, 최종 커밋으로 리뷰를 다시 실행합니다.
 - 🟡 항목은 초안과 함께 보여주고, PR 본문의 "주의 사항"에 남길지 사용자가 정하게 합니다.
 
 ## 3. PR 초안 작성
