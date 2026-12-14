@@ -9,20 +9,14 @@ import com.youthexpedition.azit.modules.store.application.port.in.dto.ProductLis
 import com.youthexpedition.azit.modules.store.application.port.out.LoadProductPort;
 import com.youthexpedition.azit.modules.store.application.port.out.query.ProductSummaryDto;
 import com.youthexpedition.azit.modules.store.application.service.mapper.ProductResponseMapper;
-import com.youthexpedition.azit.modules.store.domain.model.Brand;
-import com.youthexpedition.azit.modules.store.domain.model.Product;
-import com.youthexpedition.azit.modules.store.domain.model.ProductOptionGroup;
-import com.youthexpedition.azit.modules.store.domain.model.ProductOptionValue;
-import com.youthexpedition.azit.modules.store.domain.model.ProductSku;
-import com.youthexpedition.azit.modules.store.domain.model.ProductSkuOption;
 import com.youthexpedition.azit.modules.store.domain.model.enums.StoreErrorCode;
+import com.youthexpedition.azit.modules.store.fixture.ProductFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,9 +28,8 @@ import static org.mockito.BDDMockito.given;
 @ExtendWith(MockitoExtension.class)
 class ProductServiceTest {
 
-    private static final Long PRODUCT_ID = 1L;
-    private static final Long SKU_ID = 100L;
-    private static final int CACHED_STOCK = 10;
+    private static final Long PRODUCT_ID = ProductFixture.PRODUCT_ID;
+    private static final Long SKU_ID = ProductFixture.SKU_ID;
 
     @Mock
     private LoadProductPort loadProductPort;
@@ -71,7 +64,7 @@ class ProductServiceTest {
     @Test
     void getProduct_returnsRealTimeStock_whenProductIsCached() {
         // given
-        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product()));
+        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(ProductFixture.product()));
         given(loadProductPort.findStockQuantities(PRODUCT_ID)).willReturn(Map.of(SKU_ID, 3));
 
         // when
@@ -86,7 +79,7 @@ class ProductServiceTest {
     @Test
     void getProduct_returnsSoldOut_whenRealTimeStockIsZero() {
         // given
-        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product()));
+        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(ProductFixture.product()));
         given(loadProductPort.findStockQuantities(PRODUCT_ID)).willReturn(Map.of(SKU_ID, 0));
 
         // when
@@ -101,7 +94,7 @@ class ProductServiceTest {
     void getProduct_optionValueNotSoldOut_whenOnlySomeSkusSoldOut() {
         // given
         Long otherSkuId = 101L;
-        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product(SKU_ID, otherSkuId)));
+        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(ProductFixture.productWithSkus(SKU_ID, otherSkuId)));
         given(loadProductPort.findStockQuantities(PRODUCT_ID)).willReturn(Map.of(SKU_ID, 0, otherSkuId, 1));
 
         // when
@@ -115,7 +108,7 @@ class ProductServiceTest {
     @Test
     void getProduct_returnsSoldOut_whenSkuDeletedAfterCached() {
         // given
-        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product()));
+        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(ProductFixture.product()));
         given(loadProductPort.findStockQuantities(PRODUCT_ID)).willReturn(Map.of());
 
         // when
@@ -135,27 +128,5 @@ class ProductServiceTest {
         assertThatThrownBy(() -> productService.getProduct(PRODUCT_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", StoreErrorCode.PRODUCT_NOT_FOUND);
-    }
-
-    private Product product() {
-        return product(SKU_ID);
-    }
-
-    // 모든 SKU가 하나의 옵션값을 공유하는 상품
-    private Product product(Long... skuIds) {
-        ProductOptionValue optionValue = ProductOptionValue.builder().id(1L).value("M").sortOrder(1).build();
-        return Product.builder()
-                .id(PRODUCT_ID)
-                .brand(Brand.builder().name("브랜드").build())
-                .shippingLeadTime(2)
-                .images(List.of())
-                .optionGroups(List.of(ProductOptionGroup.builder()
-                        .id(1L).name("사이즈").sortOrder(1).values(List.of(optionValue)).build()))
-                .skus(Arrays.stream(skuIds)
-                        .map(skuId -> ProductSku.builder()
-                                .id(skuId).stockQuantity(CACHED_STOCK)
-                                .skuOptions(List.of(ProductSkuOption.builder().optionValue(optionValue).build())).build())
-                        .toList())
-                .build();
     }
 }
