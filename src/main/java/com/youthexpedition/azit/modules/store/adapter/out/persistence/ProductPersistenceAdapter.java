@@ -2,20 +2,22 @@ package com.youthexpedition.azit.modules.store.adapter.out.persistence;
 
 import com.youthexpedition.azit.infrastructure.common.query.CursorPageQuery;
 import com.youthexpedition.azit.infrastructure.common.response.SliceResponse;
+import com.youthexpedition.azit.infrastructure.config.CacheConfig;
 import com.youthexpedition.azit.infrastructure.exception.BusinessException;
-import com.youthexpedition.azit.modules.store.adapter.out.persistence.entity.ProductEntity;
 import com.youthexpedition.azit.modules.store.adapter.out.persistence.mapper.ProductMapper;
 import com.youthexpedition.azit.modules.store.adapter.out.persistence.repository.ProductRepository;
 import com.youthexpedition.azit.modules.store.adapter.out.persistence.repository.ProductSkuRepository;
 import com.youthexpedition.azit.modules.store.application.port.out.LoadProductPort;
 import com.youthexpedition.azit.modules.store.application.port.out.SaveProductPort;
 import com.youthexpedition.azit.modules.store.application.port.out.query.CheckoutItemDto;
+import com.youthexpedition.azit.modules.store.application.port.out.query.ProductSummaryDto;
 import com.youthexpedition.azit.modules.store.domain.model.Product;
 import com.youthexpedition.azit.modules.store.domain.model.enums.StoreErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Component
@@ -25,21 +27,24 @@ public class ProductPersistenceAdapter implements LoadProductPort, SaveProductPo
     private final ProductSkuRepository productSkuRepository;
     private final ProductMapper productMapper;
 
+    // 모든 회원에게 동일한 데이터이므로 로컬 캐시 적용, 품절 여부는 TTL만큼 늦게 반영될 수 있음
     @Override
-    public SliceResponse<Product> findProducts(CursorPageQuery query) {
-        SliceResponse<ProductEntity> entitySlice = productRepository.findProducts(query);
-
-        List<Product> content = entitySlice.content().stream()
-                .map(productMapper::toDomain)
-                .toList();
-
-        return new SliceResponse<>(content, entitySlice.hasNext(), entitySlice.lastId());
+    @Cacheable(value = CacheConfig.PRODUCT_LIST) // sync = true는 Java 21 가상 스레드의 캐리어 스레드를 고정하므로 사용하지 않음
+    public SliceResponse<ProductSummaryDto> findProducts(CursorPageQuery query) {
+        return productRepository.findProducts(query);
     }
 
+    // 추후 어드민에서 상품 수정하는 api 구현될 경우 @CacheEvict 적용 필요
     @Override
+    @Cacheable(value = CacheConfig.PRODUCT_DETAIL, unless = "#result == null")
     public Optional<Product> findById(Long productId) {
         return productRepository.findByIdWithAllDetails(productId)
                 .map(productMapper::toDomain);
+    }
+
+    @Override
+    public Map<Long, Integer> findStockQuantities(Long productId) {
+        return productRepository.findStockQuantities(productId);
     }
 
     @Override

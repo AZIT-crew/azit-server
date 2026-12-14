@@ -3,6 +3,7 @@ package com.youthexpedition.azit.modules.store.application.service.mapper;
 import com.youthexpedition.azit.infrastructure.common.util.image.ImageUrlFormatUtil;
 import com.youthexpedition.azit.modules.store.application.port.in.dto.ProductDetailResponse;
 import com.youthexpedition.azit.modules.store.application.port.in.dto.ProductListResponse;
+import com.youthexpedition.azit.modules.store.application.port.out.query.ProductSummaryDto;
 import com.youthexpedition.azit.modules.store.domain.model.*;
 import com.youthexpedition.azit.modules.store.domain.model.enums.ProductImageType;
 import lombok.RequiredArgsConstructor;
@@ -16,17 +17,17 @@ public class ProductResponseMapper {
 
     private final ImageUrlFormatUtil imageUrlFormatUtil;
 
-    public ProductDetailResponse toDetailResponse(Product product) {
+    public ProductDetailResponse toDetailResponse(Product product, Map<Long, Integer> stockQuantityMap) {
         return ProductDetailResponse.of(
                 product,
                 filterAndResolveUrls(product, ProductImageType.SLIDE),
                 filterAndResolveUrls(product, ProductImageType.DETAIL),
-                mapOptionGroups(product),
-                mapSkus(product)
+                mapOptionGroups(product, stockQuantityMap),
+                mapSkus(product, stockQuantityMap)
         );
     }
 
-    private List<ProductDetailResponse.OptionGroupResponse> mapOptionGroups(Product product) {
+    private List<ProductDetailResponse.OptionGroupResponse> mapOptionGroups(Product product, Map<Long, Integer> stockQuantityMap) {
         // 옵션값 ID를 키로, 해당 옵션을 포함하는 SKU 리스트를 값으로 갖는 Map 생성
         Map<Long, List<ProductSku>> skuMapByOptionValue = new HashMap<>();
         for (ProductSku sku : product.getSkus()) {
@@ -50,7 +51,7 @@ public class ProductResponseMapper {
 
                                     // 연관된 모든 SKU의 재고가 0 이하일 때만 품절 처리
                                     boolean isSoldOut = !associatedSkus.isEmpty() &&
-                                            associatedSkus.stream().allMatch(sku -> sku.getStockQuantity() <= 0);
+                                            associatedSkus.stream().allMatch(sku -> getStockQuantity(sku, stockQuantityMap) <= 0);
 
                                     return new ProductDetailResponse.OptionValueResponse(
                                             val.getId(),
@@ -62,35 +63,36 @@ public class ProductResponseMapper {
                 )).toList();
     }
 
-    private List<ProductDetailResponse.SkuResponse> mapSkus(Product product) {
+    private List<ProductDetailResponse.SkuResponse> mapSkus(Product product, Map<Long, Integer> stockQuantityMap) {
         return product.getSkus().stream()
                 .map(sku -> new ProductDetailResponse.SkuResponse(
                         sku.getId(),
                         sku.getAdditionalPrice(),
-                        sku.getStockQuantity(),
+                        getStockQuantity(sku, stockQuantityMap),
                         sku.getSkuOptions().stream()
                                 // 3. SKU 내부의 옵션 ID 리스트도 정렬된 순서로 제공
                                 .sorted(Comparator.comparing(opt -> opt.getOptionValue().getSortOrder()))
                                 .map(opt -> opt.getOptionValue().getId())
                                 .toList(),
-                        sku.getStockQuantity() <= 0
+                        getStockQuantity(sku, stockQuantityMap) <= 0
                 )).toList();
     }
 
-    public ProductListResponse toListResponse(Product product) {
-        // 썸네일 이미지 추출
-        List<String> slideImages = filterAndResolveUrls(product, ProductImageType.SLIDE);
-        String thumbnailImageUrl = slideImages.isEmpty() ? null : slideImages.getFirst();
-
+    public ProductListResponse toListResponse(ProductSummaryDto product) {
         return ProductListResponse.of(
-                product.getId(),
-                product.getBrand().getName(),
-                product.getName(),
-                product.getBasePrice(),
-                product.getDiscountRate(),
-                product.getSalePrice(),
-                thumbnailImageUrl
+                product.id(),
+                product.brandName(),
+                product.name(),
+                product.basePrice(),
+                product.discountRate(),
+                product.salePrice(),
+                imageUrlFormatUtil.buildFullImageUrl(product.thumbnailImageUrl())
         );
+    }
+
+    // 조회 시점에 SKU가 삭제된 경우 재고가 없는 것으로 처리
+    private int getStockQuantity(ProductSku sku, Map<Long, Integer> stockQuantityMap) {
+        return stockQuantityMap.getOrDefault(sku.getId(), 0);
     }
 
     private List<String> filterAndResolveUrls(Product product, ProductImageType type) {
