@@ -8,12 +8,15 @@ import com.youthexpedition.azit.infrastructure.common.query.CursorPageQuery;
 import com.youthexpedition.azit.infrastructure.common.response.SliceResponse;
 import com.youthexpedition.azit.modules.store.adapter.out.persistence.entity.ProductEntity;
 import com.youthexpedition.azit.modules.store.application.port.out.query.CheckoutItemDto;
+import com.youthexpedition.azit.modules.store.application.port.out.query.ProductSummaryDto;
 import com.youthexpedition.azit.modules.store.domain.model.enums.ProductImageType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.youthexpedition.azit.modules.store.adapter.out.persistence.entity.QBrandEntity.brandEntity;
 import static com.youthexpedition.azit.modules.store.adapter.out.persistence.entity.QProductEntity.productEntity;
@@ -28,11 +31,19 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
     private final JPAQueryFactory queryFactory;
 
     @Override
-    public SliceResponse<ProductEntity> findProducts(CursorPageQuery query) {
-        // hasNext 판단을 위해 size + 1 개 조회
-        List<ProductEntity> content = queryFactory
-                .selectFrom(productEntity)
-                .join(productEntity.brand, brandEntity).fetchJoin() // Brand 정보 한 번에 조회
+    public SliceResponse<ProductSummaryDto> findProducts(CursorPageQuery query) {
+        // 목록에 필요한 컬럼만 조회, hasNext 판단을 위해 size + 1 개 조회
+        List<Tuple> tuples = queryFactory
+                .select(
+                        productEntity.id,
+                        brandEntity.name,
+                        productEntity.name,
+                        productEntity.basePrice,
+                        productEntity.discountRate,
+                        productEntity.salePrice
+                )
+                .from(productEntity)
+                .join(productEntity.brand, brandEntity)
                 .where(
                         ltCursorId(query.cursorId()),
                         isProductInStock())
@@ -40,15 +51,59 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
                 .limit((long) query.size() + 1)
                 .fetch();
 
-        boolean hasNext = false;
-        if (content.size() > query.size()) {
-            hasNext = true;
-            content.remove(query.size());
-        }
+        boolean hasNext = tuples.size() > query.size();
+        List<Tuple> page = hasNext ? tuples.subList(0, query.size()) : tuples;
+        Map<Long, String> thumbnailMap = findThumbnailImageUrls(page.stream()
+                .map(tuple -> tuple.get(productEntity.id))
+                .toList());
 
-        Long lastId = content.isEmpty() ? null : content.getLast().getId();
+        List<ProductSummaryDto> content = page.stream()
+                .map(tuple -> new ProductSummaryDto(
+                        tuple.get(productEntity.id),
+                        tuple.get(brandEntity.name),
+                        tuple.get(productEntity.name),
+                        tuple.get(productEntity.basePrice),
+                        tuple.get(productEntity.discountRate),
+                        tuple.get(productEntity.salePrice),
+                        thumbnailMap.get(tuple.get(productEntity.id))
+                ))
+                .toList();
 
+        Long lastId = content.isEmpty() ? null : content.getLast().id();
         return new SliceResponse<>(content, hasNext, lastId);
+    }
+
+    // 상품별 첫 번째 슬라이드 이미지 조회
+    private Map<Long, String> findThumbnailImageUrls(List<Long> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+
+        return queryFactory
+                .select(productImageEntity.product.id, productImageEntity.imageUrl)
+                .from(productImageEntity)
+                .where(
+                        productImageEntity.product.id.in(productIds),
+                        productImageEntity.imageType.eq(ProductImageType.SLIDE)
+                )
+                .orderBy(productImageEntity.sortOrder.asc(), productImageEntity.id.asc())
+                .fetch().stream()
+                .collect(Collectors.toMap(
+                        tuple -> tuple.get(productImageEntity.product.id),
+                        tuple -> tuple.get(productImageEntity.imageUrl),
+                        (first, second) -> first // 정렬 순서가 가장 앞선 이미지 사용
+                ));
+    }
+
+    @Override
+    public Map<Long, Integer> findStockQuantities(Long productId) {
+        return queryFactory
+                .select(productSkuEntity.id, productSkuEntity.stockQuantity)
+                .from(productSkuEntity)
+                .where(productSkuEntity.product.id.eq(productId))
+                .fetch().stream()
+                .collect(Collectors.toMap(
+                        tuple -> tuple.get(productSkuEntity.id),
+                        tuple -> tuple.get(productSkuEntity.stockQuantity)
+                ));
     }
 
     private BooleanExpression ltCursorId(Long cursorId) {
@@ -135,12 +190,12 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
     }
 
     // 상품에 재고가 있는지 확인
+    // exists를 사용하면 MySQL이 세미조인으로 변환하면서 product_sku 전체를 스캔할 수 있어, 상품별로 조회하는 스칼라 서브쿼리 사용
     private BooleanExpression isProductInStock() {
         return JPAExpressions
-                .selectOne()
+                .select(productSkuEntity.stockQuantity.max())
                 .from(productSkuEntity)
-                .where(productSkuEntity.product.eq(productEntity)
-                        .and(productSkuEntity.stockQuantity.gt(0)))
-                .exists();
+                .where(productSkuEntity.product.eq(productEntity))
+                .gt(0);
     }
 }
