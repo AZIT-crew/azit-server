@@ -29,14 +29,14 @@ public class ProductPersistenceAdapter implements LoadProductPort, SaveProductPo
 
     // 모든 회원에게 동일한 데이터이므로 로컬 캐시 적용, 품절 여부는 TTL만큼 늦게 반영될 수 있음
     @Override
-    @Cacheable(value = CacheConfig.PRODUCT_LIST, sync = true) // 만료 시 동시 요청이 DB로 몰리지 않도록 한 번만 조회
+    @Cacheable(value = CacheConfig.PRODUCT_LIST) // sync = true는 Java 21 가상 스레드의 캐리어 스레드를 고정하므로 사용하지 않음
     public SliceResponse<ProductSummaryDto> findProducts(CursorPageQuery query) {
         return productRepository.findProducts(query);
     }
 
     // 추후 어드민에서 상품 수정하는 api 구현될 경우 @CacheEvict 적용 필요
     @Override
-    @Cacheable(value = CacheConfig.PRODUCT_DETAIL, unless = "#result == null") // 존재하지 않는 상품은 캐싱하지 않음
+    @Cacheable(value = CacheConfig.PRODUCT_DETAIL, unless = "#result == null")
     public Optional<Product> findById(Long productId) {
         return productRepository.findByIdWithAllDetails(productId)
                 .map(productMapper::toDomain);

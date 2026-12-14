@@ -19,14 +19,13 @@ public class CacheConfig {
     public static final String PRODUCT_LIST = "productList";
     public static final String PRODUCT_DETAIL = "productDetail";
 
-    // 캐시별로 TTL과 최대 개수를 다르게 설정 (등록되지 않은 캐시 이름을 사용하면 예외 발생)
     @Bean
     public CacheManager cacheManager() {
         SimpleCacheManager cacheManager = new SimpleCacheManager();
         cacheManager.setCaches(List.of(
                 buildCache(LATEST_TERMS_VERSIONS, Duration.ofMinutes(10), 100),
                 buildCache(PRODUCT_LIST, Duration.ofMinutes(1), 500),
-                buildCache(PRODUCT_DETAIL, Duration.ofMinutes(5), 500)
+                buildCache(PRODUCT_DETAIL, Duration.ofMinutes(1), 500) // 가격 변경이 목록과 같은 주기로 반영되도록 설정
         ));
         return cacheManager;
     }

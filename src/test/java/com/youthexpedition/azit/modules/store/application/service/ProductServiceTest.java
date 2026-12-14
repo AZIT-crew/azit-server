@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -97,6 +98,21 @@ class ProductServiceTest {
     }
 
     @Test
+    void getProduct_optionValueNotSoldOut_whenOnlySomeSkusSoldOut() {
+        // given
+        Long otherSkuId = 101L;
+        given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product(SKU_ID, otherSkuId)));
+        given(loadProductPort.findStockQuantities(PRODUCT_ID)).willReturn(Map.of(SKU_ID, 0, otherSkuId, 1));
+
+        // when
+        ProductDetailResponse result = productService.getProduct(PRODUCT_ID);
+
+        // then
+        assertThat(result.skus()).extracting(ProductDetailResponse.SkuResponse::isSoldOut).containsExactly(true, false);
+        assertThat(result.optionGroups().getFirst().values().getFirst().isSoldOut()).isFalse();
+    }
+
+    @Test
     void getProduct_returnsSoldOut_whenSkuDeletedAfterCached() {
         // given
         given(loadProductPort.findById(PRODUCT_ID)).willReturn(Optional.of(product()));
@@ -122,6 +138,11 @@ class ProductServiceTest {
     }
 
     private Product product() {
+        return product(SKU_ID);
+    }
+
+    // 모든 SKU가 하나의 옵션값을 공유하는 상품
+    private Product product(Long... skuIds) {
         ProductOptionValue optionValue = ProductOptionValue.builder().id(1L).value("M").sortOrder(1).build();
         return Product.builder()
                 .id(PRODUCT_ID)
@@ -130,9 +151,11 @@ class ProductServiceTest {
                 .images(List.of())
                 .optionGroups(List.of(ProductOptionGroup.builder()
                         .id(1L).name("사이즈").sortOrder(1).values(List.of(optionValue)).build()))
-                .skus(List.of(ProductSku.builder()
-                        .id(SKU_ID).stockQuantity(CACHED_STOCK)
-                        .skuOptions(List.of(ProductSkuOption.builder().optionValue(optionValue).build())).build()))
+                .skus(Arrays.stream(skuIds)
+                        .map(skuId -> ProductSku.builder()
+                                .id(skuId).stockQuantity(CACHED_STOCK)
+                                .skuOptions(List.of(ProductSkuOption.builder().optionValue(optionValue).build())).build())
+                        .toList())
                 .build();
     }
 }

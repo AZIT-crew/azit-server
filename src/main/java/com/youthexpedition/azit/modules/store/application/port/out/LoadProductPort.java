@@ -11,7 +11,7 @@ import java.util.Optional;
 
 public interface LoadProductPort {
     SliceResponse<ProductSummaryDto> findProducts(CursorPageQuery query);
-    Optional<Product> findById(Long productId); // 캐시된 값일 수 있으므로 재고는 findStockQuantities로 조회
+    Optional<Product> findById(Long productId); // 재고는 최신값이 아닐 수 있으므로 findStockQuantities로 조회
     Map<Long, Integer> findStockQuantities(Long productId); // SKU ID별 실시간 재고
     Optional<Product> findByIdForCart(Long productId);
     Optional<CheckoutItemDto> findProductInfoBySkuId(Long skuId, int quantity); // 상품 바로 구매
